@@ -1,0 +1,442 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function listPath(listId) {
+      return /databases/$(database)/documents/lists/$(listId);
+    }
+
+    function listData(listId) {
+      return get(listPath(listId)).data;
+    }
+
+    function listAfter(listId) {
+      return getAfter(listPath(listId)).data;
+    }
+
+    function isOwner(listId) {
+      return signedIn() && listData(listId).ownerId == request.auth.uid;
+    }
+
+    function isAccepted(listId) {
+      return signedIn() && request.auth.uid in listData(listId).acceptedIds;
+    }
+
+    function validName(value) {
+      return value is string && value.size() >= 2 && value.size() < 80;
+    }
+
+    function validCode(value) {
+      return value is string && value.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$');
+    }
+
+    function listShape(data) {
+      return data.keys().hasOnly([
+        'name',
+        'code',
+        'ownerId',
+        'budget',
+        'drawOpen',
+        'currentTurnUid',
+        'acceptedIds',
+        'pendingIds',
+        'drawnGiverIds',
+        'createdAt'
+      ]);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'createdAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt is timestamp;
+
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if false;
+
+      match /memberships/{listId} {
+        allow read: if signedIn() && request.auth.uid == uid;
+
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['listId', 'name', 'code', 'status', 'role', 'updatedAt'])
+          && request.resource.data.listId == listId
+          && validName(request.resource.data.name)
+          && validCode(request.resource.data.code)
+          && request.resource.data.updatedAt is timestamp
+          && listAfter(listId).code == request.resource.data.code
+          && (
+            (
+              request.resource.data.role == 'owner'
+              && request.resource.data.status == 'accepted'
+              && listAfter(listId).ownerId == request.auth.uid
+            )
+            || (
+              request.resource.data.role == 'member'
+              && request.resource.data.status == 'pending'
+              && request.auth.uid in listAfter(listId).pendingIds
+            )
+          );
+
+        allow update: if signedIn()
+          && request.resource.data.keys().hasOnly(['listId', 'name', 'code', 'status', 'role', 'updatedAt'])
+          && request.resource.data.listId == resource.data.listId
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.code == resource.data.code
+          && request.resource.data.updatedAt is timestamp
+          && (
+            (
+              request.auth.uid == uid
+              && request.resource.data.status == resource.data.status
+              && validName(request.resource.data.name)
+            )
+            || (
+              request.auth.uid == uid
+              && resource.data.status == 'rejected'
+              && request.resource.data.status == 'pending'
+              && request.resource.data.name == resource.data.name
+              && request.auth.uid in listAfter(listId).pendingIds
+            )
+            || (
+              listData(listId).ownerId == request.auth.uid
+              && request.resource.data.name == resource.data.name
+              && request.resource.data.status in ['accepted', 'rejected', 'pending']
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && validCode(code)
+        && request.resource.data.keys().hasOnly(['listId', 'name', 'ownerId'])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.listId is string
+        && validName(request.resource.data.name)
+        && listAfter(request.resource.data.listId).ownerId == request.auth.uid
+        && listAfter(request.resource.data.listId).code == code;
+
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['listId', 'name', 'ownerId'])
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.listId == resource.data.listId
+        && validName(request.resource.data.name);
+
+      allow delete: if false;
+    }
+
+    match /lists/{listId} {
+      function ownerEdit() {
+        return resource.data.ownerId == request.auth.uid
+          && listShape(request.resource.data)
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.code == resource.data.code
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.drawnGiverIds == resource.data.drawnGiverIds
+          && validName(request.resource.data.name)
+          && request.resource.data.budget is int
+          && request.resource.data.budget >= 0
+          && request.resource.data.budget <= 10000
+          && request.resource.data.drawOpen is bool
+          && request.resource.data.acceptedIds is list
+          && request.resource.data.pendingIds is list
+          && (
+            request.resource.data.acceptedIds == resource.data.acceptedIds
+            || (resource.data.drawnGiverIds.size() == 0 && resource.data.drawOpen == false)
+          )
+          && (
+            request.resource.data.currentTurnUid == null
+            || (
+              request.resource.data.currentTurnUid in request.resource.data.acceptedIds
+              && !(request.resource.data.currentTurnUid in resource.data.drawnGiverIds)
+            )
+          )
+          && (
+            request.resource.data.drawOpen == true
+            || request.resource.data.currentTurnUid == null
+          );
+      }
+
+      function drawerFinish() {
+        return resource.data.drawOpen == true
+          && resource.data.currentTurnUid == request.auth.uid
+          && !(request.auth.uid in resource.data.drawnGiverIds)
+          && listShape(request.resource.data)
+          && request.resource.data.currentTurnUid == null
+          && request.resource.data.drawnGiverIds == resource.data.drawnGiverIds.concat([request.auth.uid])
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.code == resource.data.code
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.budget == resource.data.budget
+          && request.resource.data.drawOpen == resource.data.drawOpen
+          && request.resource.data.acceptedIds == resource.data.acceptedIds
+          && request.resource.data.pendingIds == resource.data.pendingIds
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
+
+      function joinRequest() {
+        return !(request.auth.uid in resource.data.acceptedIds)
+          && !(request.auth.uid in resource.data.pendingIds)
+          && listShape(request.resource.data)
+          && request.resource.data.pendingIds.hasAll(resource.data.pendingIds)
+          && request.auth.uid in request.resource.data.pendingIds
+          && request.resource.data.pendingIds.size() == resource.data.pendingIds.size() + 1
+          && request.resource.data.acceptedIds == resource.data.acceptedIds
+          && request.resource.data.drawnGiverIds == resource.data.drawnGiverIds
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.code == resource.data.code
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.budget == resource.data.budget
+          && request.resource.data.drawOpen == resource.data.drawOpen
+          && request.resource.data.currentTurnUid == resource.data.currentTurnUid
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
+
+      allow get: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || request.auth.uid in resource.data.acceptedIds
+        || request.auth.uid in resource.data.pendingIds
+      );
+      allow list: if false;
+
+      allow create: if signedIn()
+        && listShape(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && validName(request.resource.data.name)
+        && validCode(request.resource.data.code)
+        && request.resource.data.budget is int
+        && request.resource.data.budget >= 0
+        && request.resource.data.budget <= 10000
+        && request.resource.data.drawOpen == false
+        && request.resource.data.currentTurnUid == null
+        && request.resource.data.acceptedIds == [request.auth.uid]
+        && request.resource.data.pendingIds == []
+        && request.resource.data.drawnGiverIds == []
+        && request.resource.data.createdAt is timestamp;
+
+      allow update: if signedIn() && (ownerEdit() || drawerFinish() || joinRequest());
+      allow delete: if false;
+
+      match /members/{uid} {
+        function memberKeys(data) {
+          return data.keys().hasOnly(['status', 'firstName', 'lastName', 'photoURL', 'createdAt']);
+        }
+
+        function validPhoto(value) {
+          return value == '' || value.matches('^https://firebasestorage\\.googleapis\\.com/.+');
+        }
+
+        allow get: if signedIn() && (
+          request.auth.uid == uid
+          || isOwner(listId)
+          || (isAccepted(listId) && resource.data.status == 'accepted')
+        );
+
+        allow list: if signedIn() && (
+          isOwner(listId)
+          || (isAccepted(listId) && resource.data.status == 'accepted')
+        );
+
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && memberKeys(request.resource.data)
+          && request.resource.data.firstName is string
+          && request.resource.data.firstName.size() < 40
+          && request.resource.data.lastName is string
+          && request.resource.data.lastName.size() < 40
+          && request.resource.data.photoURL is string
+          && request.resource.data.photoURL.size() < 2000
+          && request.resource.data.createdAt is timestamp
+          && (
+            (
+              request.resource.data.status == 'pending'
+              && request.resource.data.firstName == ''
+              && request.resource.data.lastName == ''
+              && request.resource.data.photoURL == ''
+            )
+            || (
+              request.resource.data.status == 'accepted'
+              && listAfter(listId).ownerId == request.auth.uid
+              && request.auth.uid in listAfter(listId).acceptedIds
+            )
+          );
+
+        allow update: if signedIn() && memberKeys(request.resource.data) && (
+          (
+            request.auth.uid == uid
+            && resource.data.status == 'accepted'
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.firstName is string
+            && request.resource.data.firstName.size() < 40
+            && request.resource.data.lastName is string
+            && request.resource.data.lastName.size() < 40
+            && request.resource.data.photoURL is string
+            && request.resource.data.photoURL.size() < 2000
+            && validPhoto(request.resource.data.photoURL)
+          )
+          || (
+            request.auth.uid == uid
+            && resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.firstName == resource.data.firstName
+            && request.resource.data.lastName == resource.data.lastName
+            && request.resource.data.photoURL == resource.data.photoURL
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.auth.uid in listAfter(listId).pendingIds
+          )
+          || (
+            isOwner(listId)
+            && request.resource.data.firstName == resource.data.firstName
+            && request.resource.data.lastName == resource.data.lastName
+            && request.resource.data.photoURL == resource.data.photoURL
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.status in ['accepted', 'rejected']
+          )
+        );
+
+        allow delete: if false;
+
+        match /wishes/{wishId} {
+          function santaCanRead() {
+            let resultPath = /databases/$(database)/documents/lists/$(listId)/results/$(request.auth.uid);
+            let inboxPath = /databases/$(database)/documents/lists/$(listId)/inbox/$(uid);
+            return exists(resultPath)
+              && get(resultPath).data.receiverUid == uid
+              && exists(inboxPath)
+              && get(inboxPath).data.wishAccess == 'accepted';
+          }
+
+          allow read: if signedIn() && (request.auth.uid == uid || santaCanRead());
+
+          allow create, update: if signedIn()
+            && request.auth.uid == uid
+            && isAccepted(listId)
+            && request.resource.data.keys().hasOnly(['title', 'note', 'createdAt'])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() >= 2
+            && request.resource.data.title.size() < 80
+            && request.resource.data.note is string
+            && request.resource.data.note.size() < 280
+            && request.resource.data.createdAt is timestamp;
+
+          allow delete: if signedIn() && request.auth.uid == uid;
+        }
+      }
+
+      match /results/{santaUid} {
+        allow get: if signedIn() && request.auth.uid == santaUid;
+        allow list: if false;
+
+        allow create: if signedIn()
+          && request.auth.uid == santaUid
+          && request.resource.data.keys().hasOnly(['receiverUid'])
+          && request.resource.data.receiverUid is string
+          && request.resource.data.receiverUid == getAfter(/databases/$(database)/documents/lists/$(listId)/secrets/pool).data.pick
+          && listData(listId).drawOpen == true
+          && listData(listId).currentTurnUid == request.auth.uid
+          && !(request.auth.uid in listData(listId).drawnGiverIds)
+          && listAfter(listId).currentTurnUid == null
+          && request.auth.uid in listAfter(listId).drawnGiverIds;
+
+        allow update, delete: if false;
+      }
+
+      match /inbox/{receiverUid} {
+        function isSanta() {
+          let resultPath = /databases/$(database)/documents/lists/$(listId)/results/$(request.auth.uid);
+          return exists(resultPath) && get(resultPath).data.receiverUid == receiverUid;
+        }
+
+        allow get: if signedIn() && (request.auth.uid == receiverUid || isSanta());
+        allow list: if false;
+
+        allow create: if signedIn()
+          && isSanta()
+          && request.resource.data.keys().hasOnly(['wishAccess'])
+          && request.resource.data.wishAccess == 'pending';
+
+        allow update: if signedIn()
+          && request.resource.data.keys().hasOnly(['wishAccess'])
+          && (
+            (
+              request.auth.uid == receiverUid
+              && request.resource.data.wishAccess in ['accepted', 'denied']
+              && request.resource.data.wishAccess != resource.data.wishAccess
+            )
+            || (
+              isSanta()
+              && resource.data.wishAccess == 'denied'
+              && request.resource.data.wishAccess == 'pending'
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      match /requests/{uid} {
+        allow get: if signedIn() && (isOwner(listId) || request.auth.uid == uid);
+        allow list: if isOwner(listId);
+
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['email', 'createdAt'])
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.email.size() < 200
+          && request.resource.data.createdAt is timestamp
+          && request.auth.uid in listAfter(listId).pendingIds;
+
+        allow delete: if isOwner(listId);
+      }
+
+      match /secrets/{docId} {
+        allow get: if signedIn()
+          && docId == 'pool'
+          && listData(listId).currentTurnUid == request.auth.uid;
+        allow list: if false;
+
+        allow create: if signedIn()
+          && docId == 'pool'
+          && request.resource.data.keys().hasOnly(['taken', 'pick'])
+          && request.resource.data.taken == []
+          && request.resource.data.pick == null
+          && listAfter(listId).ownerId == request.auth.uid;
+
+        allow update: if signedIn()
+          && docId == 'pool'
+          && listData(listId).drawOpen == true
+          && listData(listId).currentTurnUid == request.auth.uid
+          && !(request.auth.uid in listData(listId).drawnGiverIds)
+          && request.resource.data.keys().hasOnly(['taken', 'pick'])
+          && request.resource.data.pick is string
+          && request.resource.data.pick != request.auth.uid
+          && request.resource.data.pick in listData(listId).acceptedIds
+          && !(request.resource.data.pick in resource.data.taken)
+          && request.resource.data.taken.hasAll(resource.data.taken)
+          && request.resource.data.taken.size() == resource.data.taken.size() + 1
+          && request.resource.data.pick in request.resource.data.taken
+          && getAfter(/databases/$(database)/documents/lists/$(listId)/results/$(request.auth.uid)).data.receiverUid == request.resource.data.pick
+          && listAfter(listId).currentTurnUid == null
+          && request.auth.uid in listAfter(listId).drawnGiverIds;
+
+        allow delete: if false;
+      }
+    }
+  }
+}
