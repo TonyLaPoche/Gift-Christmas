@@ -38,7 +38,7 @@ Chaque push sur `main` lance `.github/workflows/pages.yml` et publie `https://to
 
 - Chacun crée un compte avec un e-mail et un mot de passe.
 - On crée une liste, ou on la rejoint avec un code. Le créateur accepte ou refuse les demandes.
-- Dans la liste, chacun renseigne prénom, nom, photo et son arbre à souhaits.
+- Dans la liste, chacun renseigne prénom, nom et son arbre à souhaits.
 - Un budget, par exemple 50 € par personne, est visible par tout le monde.
 - Le créateur ouvre le tirage et choisit qui a la main. Une personne tire un seul nom, jamais elle-même, et jamais quelqu’un déjà tiré. Le tirage reste possible jusqu’au bout : personne ne se retrouve bloqué avec son propre nom.
 - Après le tirage, on peut demander à voir les souhaits. La personne tirée accepte ou garde la surprise, sans voir qui demande.

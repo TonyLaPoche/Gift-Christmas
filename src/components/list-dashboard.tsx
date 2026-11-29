@@ -119,6 +119,9 @@ function ListBody() {
                 {copied ? "Copié" : "Partager"}
               </button>
             </div>
+            <p className="text-sm leading-6 text-cream/75">
+              Partage ce code ou le lien. La personne demande à rejoindre, puis tu acceptes sa demande. Sans ton accord, elle n’entre pas.
+            </p>
             <p className="text-sm text-cream/75">{formatBudget(list.budget)}</p>
           </Card>
 

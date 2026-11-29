@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 import { Chevron, TreeArt } from "@/components/icons";
-import { displayName, initials } from "@/lib/format";
+import { initials } from "@/lib/format";
 
 export function cn(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
@@ -140,20 +140,16 @@ export function Avatar({
   ring = false,
   size = "h-14 w-14",
 }: {
-  member: { firstName: string; lastName: string; photoURL: string };
+  member: { firstName: string; lastName: string };
   ring?: boolean;
   size?: string;
 }) {
-  const name = displayName(member);
   return (
     <div
       className={cn("avatar text-lg", size, ring && "ring-2 ring-gold ring-offset-2 ring-offset-pine-deep")}
-      style={member.photoURL ? { backgroundImage: `url("${member.photoURL}")` } : undefined}
-      role="img"
-      aria-label={member.photoURL ? `Photo de ${name}` : undefined}
-      aria-hidden={member.photoURL ? undefined : true}
+      aria-hidden
     >
-      {member.photoURL ? null : initials(member)}
+      {initials(member)}
     </div>
   );
 }

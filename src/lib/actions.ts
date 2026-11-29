@@ -15,11 +15,9 @@ import {
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { parseBudget, randomCode } from "@/lib/code";
 import { pickReceiver } from "@/lib/derangement";
 import { getFirebase } from "@/lib/firebase";
-import { compressImage } from "@/lib/images";
 import { asList, asTaken } from "@/lib/parse";
 import type { WishAccess } from "@/lib/types";
 
@@ -278,16 +276,6 @@ export async function updateMemberProfile(
   if (firstName.length < 2) throw new Error("Ajoute au moins ton prénom.");
   const { db } = getFirebase();
   await updateDoc(doc(db, "lists", listId, "members", uid), { firstName, lastName });
-}
-
-export async function uploadMemberPhoto(listId: string, uid: string, file: File) {
-  const blob = await compressImage(file);
-  const { db, storage } = getFirebase();
-  const storageRef = ref(storage, `lists/${listId}/members/${uid}/photo`);
-  await uploadBytes(storageRef, blob, { contentType: "image/jpeg" });
-  const photoURL = await getDownloadURL(storageRef);
-  await updateDoc(doc(db, "lists", listId, "members", uid), { photoURL });
-  return photoURL;
 }
 
 export async function addWish(listId: string, uid: string, title: string, note: string) {

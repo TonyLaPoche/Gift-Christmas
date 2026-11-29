@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { RequireUser } from "@/components/guards";
 import { LogoMark } from "@/components/icons";
+import { Onboarding } from "@/components/onboarding";
 import { Card, LoadingScreen } from "@/components/ui";
 import { getFirebase } from "@/lib/firebase";
 import { asMembership } from "@/lib/parse";
@@ -49,7 +50,8 @@ function ListsBody() {
   if (!ready) return <LoadingScreen label="On cherche tes listes…" />;
 
   return (
-    <div className="flex flex-1 flex-col gap-5 py-4 pb-16">
+    <div className="flex flex-1 flex-col gap-5 py-4 pb-8">
+      <Onboarding />
       <header className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <LogoMark className="h-12 w-12" />

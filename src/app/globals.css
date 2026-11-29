@@ -91,12 +91,18 @@ select {
 
 .snowflake {
   position: absolute;
-  top: -8vh;
+  top: -14vh;
   border-radius: 999px;
   background: white;
-  opacity: 0.75;
-  animation: fall linear infinite;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
   will-change: transform;
+}
+
+.snowflake.flake {
+  background: transparent;
+  border-radius: 0;
+  line-height: 1;
 }
 
 .garland {
@@ -335,9 +341,22 @@ textarea.field {
   animation: burst 0.9s ease-out both;
 }
 
-@keyframes fall {
-  0% { transform: translate3d(0, -10vh, 0); }
-  100% { transform: translate3d(var(--drift), 110vh, 0); }
+@keyframes fall-a {
+  0% { transform: translate3d(0, -18vh, 0) rotate(0deg); }
+  40% { transform: translate3d(calc(var(--drift) * -0.35), 38vh, 0) rotate(70deg); }
+  100% { transform: translate3d(var(--drift), 118vh, 0) rotate(140deg); }
+}
+
+@keyframes fall-b {
+  0% { transform: translate3d(calc(var(--drift) * 0.25), -22vh, 0); }
+  55% { transform: translate3d(calc(var(--drift) * -0.85), 52vh, 0); }
+  100% { transform: translate3d(calc(var(--drift) * 0.4), 124vh, 0); }
+}
+
+@keyframes fall-c {
+  0% { transform: translate3d(calc(var(--drift) * -0.5), -10vh, 0) rotate(-20deg); }
+  30% { transform: translate3d(calc(var(--drift) * 0.15), 28vh, 0) rotate(30deg); }
+  100% { transform: translate3d(calc(var(--drift) * 1.25), 116vh, 0) rotate(110deg); }
 }
 
 @keyframes sway {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { RequireUser } from "@/components/guards";
 import { ListNav } from "@/components/list-nav";
@@ -8,7 +8,7 @@ import { Avatar, Button, Card, Field, LoadingScreen, Notice, TextArea } from "@/
 import { WishTree } from "@/components/wish-tree";
 import { useAsyncAction } from "@/hooks/use-async";
 import { useList, useListId, useWishes } from "@/hooks/use-list";
-import { addWish, removeWish, updateMemberProfile, uploadMemberPhoto } from "@/lib/actions";
+import { addWish, removeWish, updateMemberProfile } from "@/lib/actions";
 import { MAX_WISHES } from "@/lib/types";
 
 export function ProfileEditor() {
@@ -23,13 +23,11 @@ function ProfileBody() {
   const listId = useListId();
   const { user } = useAuth();
   const data = useList(listId);
-  const fileRef = useRef<HTMLInputElement>(null);
   const [firstName, setFirstName] = useState<string | null>(null);
   const [lastName, setLastName] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const profileAction = useAsyncAction();
-  const photoAction = useAsyncAction();
   const wishAction = useAsyncAction();
   const wishes = useWishes(listId, user?.uid ?? null, Boolean(data.accepted));
 
@@ -60,25 +58,8 @@ function ProfileBody() {
         <>
           <Card className="grid gap-4">
             <div className="flex items-center gap-4">
-              <Avatar member={{ ...data.me, firstName: first, lastName: last }} size="h-20 w-20" />
-              <div className="grid gap-1">
-                <button type="button" className="btn-text text-left" onClick={() => fileRef.current?.click()}>
-                  {photoAction.pending ? "Envoi de la photo…" : "Changer la photo"}
-                </button>
-                <p className="text-sm text-cream/65">Visible par les gens de la liste.</p>
-              </div>
-              <input
-                ref={fileRef}
-                className="sr-only"
-                type="file"
-                accept="image/*"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  void photoAction.run(() => uploadMemberPhoto(listId, user.uid, file));
-                }}
-              />
+              <Avatar member={{ firstName: first, lastName: last }} size="h-20 w-20" />
+              <p className="text-sm text-cream/70">Ton prénom apparaît sur la liste et lors du tirage.</p>
             </div>
             <form
               className="grid gap-3"
@@ -94,7 +75,6 @@ function ProfileBody() {
                 Enregistrer
               </Button>
             </form>
-            {photoAction.error ? <Notice tone="error">{photoAction.error}</Notice> : null}
           </Card>
 
           <Card className="grid gap-4">
