@@ -10,6 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Tirage au sort de Secret Santa, listes et arbres à souhaits.",
     start_url: withBase("/"),
     scope: withBase("/"),
+    id: withBase("/"),
     display: "standalone",
     background_color: "#07140f",
     theme_color: "#10281c",

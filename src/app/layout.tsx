@@ -51,7 +51,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr" className={`${sans.variable} ${display.variable} h-full`}>
+      <html lang="fr" className={`${sans.variable} ${display.variable} h-full`}>
+        <head>
+          <meta name="apple-mobile-web-app-capable" content="yes" />
+        </head>
       <body className="min-h-dvh font-sans antialiased">
         <AuthProvider>
           <PwaRegister />

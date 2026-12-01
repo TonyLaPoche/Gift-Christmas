@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { GiftBox, TreeArt } from "@/components/icons";
+import { InstallGuide } from "@/components/install-guide";
 import { ListNav } from "@/components/list-nav";
 import { useListId } from "@/hooks/use-list";
 
@@ -82,6 +83,8 @@ export function HelpScreen() {
           </ul>
         </section>
       </div>
+
+      <InstallGuide />
 
       {listId ? (
         <ListNav listId={listId} />
