@@ -1,4 +1,4 @@
-export type MemberStatus = "pending" | "accepted" | "rejected";
+export type MemberStatus = "pending" | "accepted" | "rejected" | "removed" | "left";
 export type WishAccess = "pending" | "accepted" | "denied";
 export type MemberRole = "owner" | "member";
 
@@ -12,6 +12,9 @@ export type ListData = {
   acceptedIds: string[];
   pendingIds: string[];
   drawnGiverIds: string[];
+  outOfDrawIds: string[];
+  closed: boolean;
+  announcement: string;
 };
 
 export type Member = {
@@ -45,3 +48,4 @@ export type JoinRequest = {
 
 export const MAX_WISHES = 8;
 export const MAX_BUDGET = 10000;
+export const MAX_ANNOUNCEMENT = 400;

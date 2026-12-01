@@ -18,7 +18,8 @@ import {
 import { parseBudget, randomCode } from "@/lib/code";
 import { pickReceiver } from "@/lib/derangement";
 import { getFirebase } from "@/lib/firebase";
-import { asList, asTaken } from "@/lib/parse";
+import { MAX_ANNOUNCEMENT } from "@/lib/types";
+import { asList, asTaken, participantsOf } from "@/lib/parse";
 import type { WishAccess } from "@/lib/types";
 
 export async function registerAccount(email: string, password: string) {
@@ -111,10 +112,15 @@ export async function joinList(uid: string, rawCode: string) {
   const name = String(codeSnap.data().name ?? "Liste");
   if (!listId) throw new Error("Ce code ne correspond à aucune liste.");
 
+  const listSnap = await getDoc(doc(db, "lists", listId));
+  if (!listSnap.exists()) throw new Error("Ce code ne correspond à aucune liste.");
+  if (listSnap.data().closed === true) throw new Error("Cette liste est fermée.");
+
   const memberRef = doc(db, "lists", listId, "members", uid);
   const memberSnap = await getDoc(memberRef);
   if (memberSnap.exists()) {
     const status = String(memberSnap.data().status ?? "");
+    if (status === "removed") throw new Error("L’organisateur t’a retiré de cette liste.");
     if (status === "accepted" || status === "pending") return listId;
   }
 
@@ -229,11 +235,13 @@ export async function drawPerson(listId: string, uid: string) {
 
     const list = asList(listSnap.data());
     const taken = asTaken(poolSnap.data());
+    if (list.closed) throw new Error("Cette liste est fermée.");
     if (!list.drawOpen) throw new Error("Le tirage n’est pas ouvert.");
     if (list.currentTurnUid !== uid) throw new Error("Ce n’est pas ton tour.");
     if (list.drawnGiverIds.includes(uid)) throw new Error("Tu as déjà tiré quelqu’un.");
 
-    const pick = pickReceiver(uid, list.acceptedIds, taken, list.drawnGiverIds);
+    if (list.outOfDrawIds.includes(uid)) throw new Error("Tu es hors tirage.");
+    const pick = pickReceiver(uid, participantsOf(list), taken, list.drawnGiverIds);
     if (!pick) {
       throw new Error("Il faut au moins deux personnes dans la liste pour tirer au sort.");
     }
@@ -276,6 +284,84 @@ export async function updateMemberProfile(
   if (firstName.length < 2) throw new Error("Ajoute au moins ton prénom.");
   const { db } = getFirebase();
   await updateDoc(doc(db, "lists", listId, "members", uid), { firstName, lastName });
+}
+
+export async function saveAnnouncement(listId: string, message: string) {
+  const announcement = message.trim();
+  if (announcement.length >= MAX_ANNOUNCEMENT) throw new Error("Le message est trop long.");
+  const { db } = getFirebase();
+  await updateDoc(doc(db, "lists", listId), { announcement });
+}
+
+export async function setListClosed(listId: string, closed: boolean) {
+  const { db } = getFirebase();
+  await updateDoc(
+    doc(db, "lists", listId),
+    closed ? { closed: true, drawOpen: false, currentTurnUid: null } : { closed: false },
+  );
+}
+
+export async function leaveList(listId: string, uid: string) {
+  const { db } = getFirebase();
+  const listRef = doc(db, "lists", listId);
+  const listSnap = await getDoc(listRef);
+  if (!listSnap.exists()) throw new Error("Liste introuvable.");
+  const data = listSnap.data();
+  if (data.ownerId === uid) throw new Error("En tant qu’organisateur, tu fermes la liste au lieu de la quitter.");
+  const drawn = Array.isArray(data.drawnGiverIds) ? data.drawnGiverIds : [];
+  if (data.drawOpen === true || drawn.length > 0) throw new Error("Le tirage a commencé : tu ne peux plus quitter la liste.");
+
+  const accepted = Array.isArray(data.acceptedIds) ? data.acceptedIds : [];
+  const pending = Array.isArray(data.pendingIds) ? data.pendingIds : [];
+  const outside = Array.isArray(data.outOfDrawIds) ? data.outOfDrawIds : [];
+  const batch = writeBatch(db);
+  batch.update(doc(db, "lists", listId, "members", uid), { status: "left" });
+  if (accepted.includes(uid) || pending.includes(uid) || outside.includes(uid)) {
+    const patch: {
+      acceptedIds: ReturnType<typeof arrayRemove>;
+      pendingIds: ReturnType<typeof arrayRemove>;
+      outOfDrawIds?: ReturnType<typeof arrayRemove>;
+    } = {
+      acceptedIds: arrayRemove(uid),
+      pendingIds: arrayRemove(uid),
+    };
+    if (Array.isArray(data.outOfDrawIds)) patch.outOfDrawIds = arrayRemove(uid);
+    batch.update(listRef, patch);
+  }
+  if (pending.includes(uid)) batch.delete(doc(db, "lists", listId, "requests", uid));
+  batch.update(doc(db, "users", uid, "memberships", listId), {
+    status: "left",
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
+export async function setMemberInDraw(listId: string, memberUid: string, inDraw: boolean) {
+  const { db } = getFirebase();
+  await updateDoc(doc(db, "lists", listId), {
+    outOfDrawIds: inDraw ? arrayRemove(memberUid) : arrayUnion(memberUid),
+  });
+}
+
+export async function removeMember(listId: string, memberUid: string) {
+  const { db } = getFirebase();
+  const listRef = doc(db, "lists", listId);
+  const listSnap = await getDoc(listRef);
+  const patch: { acceptedIds: ReturnType<typeof arrayRemove>; pendingIds: ReturnType<typeof arrayRemove>; outOfDrawIds?: ReturnType<typeof arrayRemove> } = {
+    acceptedIds: arrayRemove(memberUid),
+    pendingIds: arrayRemove(memberUid),
+  };
+  if (Array.isArray(listSnap.data()?.outOfDrawIds)) {
+    patch.outOfDrawIds = arrayRemove(memberUid);
+  }
+  const batch = writeBatch(db);
+  batch.update(doc(db, "lists", listId, "members", memberUid), { status: "removed" });
+  batch.update(listRef, patch);
+  batch.update(doc(db, "users", memberUid, "memberships", listId), {
+    status: "removed",
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
 }
 
 export async function addWish(listId: string, uid: string, title: string, note: string) {

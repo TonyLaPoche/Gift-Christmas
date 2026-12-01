@@ -1,17 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { RequireUser } from "@/components/guards";
 import { ListNav } from "@/components/list-nav";
 import { SecretCard } from "@/components/secret-card";
-import { Avatar, BackLink, Button, Card, Field, LoadingScreen, Notice } from "@/components/ui";
+import { Avatar, BackLink, Button, Card, Field, LoadingScreen, Notice, TextArea } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async";
 import { useList, useListId } from "@/hooks/use-list";
-import { renameList, respondToWishes, saveBudget, setDrawOpen, setTurn } from "@/lib/actions";
+import { leaveList, renameList, removeMember, respondToWishes, saveAnnouncement, saveBudget, setDrawOpen, setListClosed, setMemberInDraw, setTurn } from "@/lib/actions";
 import { listHref, withBase } from "@/lib/paths";
+import { participantsOf } from "@/lib/parse";
 import { displayName, formatBudget } from "@/lib/format";
+import { MAX_ANNOUNCEMENT } from "@/lib/types";
 
 export function ListDashboard() {
   return (
@@ -23,14 +26,20 @@ export function ListDashboard() {
 
 function ListBody() {
   const listId = useListId();
+  const router = useRouter();
   const { user } = useAuth();
   const data = useList(listId);
   const [budgetDraft, setBudgetDraft] = useState("");
   const [budgetSeen, setBudgetSeen] = useState<number | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [nameSeen, setNameSeen] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSeen, setNoteSeen] = useState<string | null>(null);
   const [armOpen, setArmOpen] = useState(false);
   const [turnChoice, setTurnChoice] = useState("");
+  const [confirm, setConfirm] = useState<{ id: string; mode: "list" | "draw" } | null>(null);
+  const [closeArmed, setCloseArmed] = useState(false);
+  const [leaveArmed, setLeaveArmed] = useState(false);
   const [copied, setCopied] = useState(false);
   const action = useAsyncAction();
 
@@ -41,6 +50,10 @@ function ListBody() {
   if (data.list && nameSeen !== data.list.name) {
     setNameSeen(data.list.name);
     setNameDraft(data.list.name);
+  }
+  if (data.list && noteSeen !== data.list.announcement) {
+    setNoteSeen(data.list.announcement);
+    setNoteDraft(data.list.announcement);
   }
 
   if (!data.ready) return <LoadingScreen label="On ouvre la liste…" />;
@@ -63,11 +76,14 @@ function ListBody() {
 
   const list = data.list;
   const members = [...data.members].sort((a, b) => displayName(a).localeCompare(displayName(b), "fr"));
-  const waiting = members.filter((member) => !list.drawnGiverIds.includes(member.id));
+  const participants = participantsOf(list);
+  const participantIds = new Set(participants);
+  const drawStarted = list.drawnGiverIds.length > 0;
+  const canEditRoster = !list.drawOpen && !drawStarted && !list.closed;
+  const waiting = members.filter((member) => participantIds.has(member.id) && !list.drawnGiverIds.includes(member.id));
   const selectedTurn = waiting.some((member) => member.id === turnChoice) ? turnChoice : (waiting[0]?.id ?? "");
   const current = members.find((member) => member.id === list.currentTurnUid);
   const receiver = data.result ? members.find((member) => member.id === data.result?.receiverUid) ?? null : null;
-  const drawStarted = list.drawnGiverIds.length > 0;
 
   async function shareCode() {
     const url = `${window.location.origin}${withBase("/listes/rejoindre/")}?code=${list.code}`;
@@ -92,6 +108,15 @@ function ListBody() {
         <p className="text-sm font-extrabold tracking-[0.16em] text-gold uppercase">Secret Santa</p>
         <h1 className="font-display text-4xl leading-tight">{list.name}</h1>
       </header>
+
+      {list.closed ? <Notice>Cette liste est fermée. On ne peut plus la rejoindre, ni lancer le tirage.</Notice> : null}
+
+      {list.announcement ? (
+        <Card>
+          <p className="text-sm font-extrabold text-gold">Message de l’organisateur</p>
+          <p className="mt-2 whitespace-pre-wrap text-cream/90">{list.announcement}</p>
+        </Card>
+      ) : null}
 
       {data.me.status === "pending" ? (
         <Card>
@@ -120,7 +145,9 @@ function ListBody() {
               </button>
             </div>
             <p className="text-sm leading-6 text-cream/75">
-              Partage ce code ou le lien. La personne demande à rejoindre, puis tu acceptes sa demande. Sans ton accord, elle n’entre pas.
+              {list.closed
+                ? "La liste est fermée : ce code ne permet plus de rejoindre."
+                : "Partage ce code ou le lien. La personne demande à rejoindre, puis tu acceptes sa demande. Sans ton accord, elle n’entre pas."}
             </p>
             <p className="text-sm text-cream/75">{formatBudget(list.budget)}</p>
           </Card>
@@ -176,24 +203,25 @@ function ListBody() {
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-2xl">Tirage</h2>
               <p className="text-sm text-cream/70">
-                {list.drawnGiverIds.length} / {members.length}
+                {list.drawnGiverIds.length} / {participants.length}
               </p>
             </div>
-            {!list.drawOpen && !drawStarted ? <p>L’organisateur n’a pas encore ouvert le tirage.</p> : null}
-            {!list.drawOpen && drawStarted ? <p>Le tirage est en pause. Les résultats déjà tirés restent.</p> : null}
-            {list.drawOpen && list.currentTurnUid === user.uid ? (
+            {list.closed ? <p>Cette liste est fermée.</p> : null}
+            {!list.closed && !list.drawOpen && !drawStarted ? <p>L’organisateur n’a pas encore ouvert le tirage.</p> : null}
+            {!list.closed && !list.drawOpen && drawStarted ? <p>Le tirage est en pause. Les résultats déjà tirés restent.</p> : null}
+            {!list.closed && list.drawOpen && list.currentTurnUid === user.uid ? (
               <Link href={listHref(listId, "tirage")} className="btn btn-primary">
                 C’est ton tour de tirer
               </Link>
             ) : null}
-            {list.drawOpen && current && list.currentTurnUid !== user.uid ? (
+            {!list.closed && list.drawOpen && current && list.currentTurnUid !== user.uid ? (
               <p>C’est au tour de {displayName(current)}.</p>
             ) : null}
-            {list.drawOpen && !list.currentTurnUid && !current ? <p>On attend que l’organisateur désigne qui tire.</p> : null}
+            {!list.closed && list.drawOpen && !list.currentTurnUid && !current ? <p>On attend que l’organisateur désigne qui tire.</p> : null}
 
-            {data.isOwner ? (
+            {data.isOwner && !list.closed ? (
               <div className="grid gap-3 border-t border-white/10 pt-3">
-                {members.length < 2 ? <p className="text-sm text-cream/75">Il faut au moins deux personnes pour ouvrir le tirage.</p> : null}
+                {participants.length < 2 ? <p className="text-sm text-cream/75">Il faut au moins deux personnes dans le tirage.</p> : null}
                 {!list.drawOpen ? (
                   armOpen ? (
                     <div className="grid gap-2">
@@ -218,7 +246,7 @@ function ListBody() {
                       </div>
                     </div>
                   ) : (
-                    <Button variant="gold" disabled={members.length < 2} onClick={() => setArmOpen(true)}>
+                    <Button variant="gold" disabled={participants.length < 2} onClick={() => setArmOpen(true)}>
                       Ouvrir le tirage
                     </Button>
                   )
@@ -263,7 +291,7 @@ function ListBody() {
             ) : null}
           </Card>
 
-          {data.isOwner && data.requests.length > 0 ? (
+          {data.isOwner && !list.closed && data.requests.length > 0 ? (
             <Link href={listHref(listId, "demandes")} className="btn btn-gold">
               {data.requests.length} demande{data.requests.length > 1 ? "s" : ""} à traiter
             </Link>
@@ -277,21 +305,82 @@ function ListBody() {
             <h2 className="font-display text-2xl">Autour du sapin</h2>
             <ul className="grid gap-2">
               {members.map((member) => {
+                const out = list.outOfDrawIds.includes(member.id);
                 const drew = list.drawnGiverIds.includes(member.id);
                 const playing = list.currentTurnUid === member.id;
+                const confirming = confirm?.id === member.id;
                 return (
-                  <li key={member.id} className="glass flex items-center gap-3 rounded-3xl px-3 py-2">
-                    <Avatar member={member} ring={playing} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-extrabold">
-                        {displayName(member)}
-                        {member.id === list.ownerId ? " · orga" : ""}
-                        {member.id === user.uid ? " · toi" : ""}
-                      </p>
-                      <p className="text-sm text-cream/65">
-                        {playing ? "C’est son tour" : drew ? "A déjà tiré" : "En attente du tirage"}
-                      </p>
+                  <li key={member.id} className="glass grid gap-2 rounded-3xl px-3 py-2">
+                    <div className="flex items-center gap-3">
+                      <Avatar member={member} ring={playing} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-extrabold">
+                          {displayName(member)}
+                          {member.id === list.ownerId ? " · orga" : ""}
+                          {member.id === user.uid ? " · toi" : ""}
+                        </p>
+                        <p className="text-sm text-cream/65">
+                          {out
+                            ? "Hors tirage"
+                            : playing
+                              ? "C’est son tour"
+                              : drew
+                                ? "A déjà tiré"
+                                : "Dans le tirage"}
+                        </p>
+                      </div>
                     </div>
+                    {data.isOwner && canEditRoster ? (
+                      <div className="grid gap-2">
+                        {confirming && confirm ? (
+                          <div className="grid gap-2">
+                            <p className="text-sm text-cream/80">
+                              {confirm.mode === "list"
+                                ? `${displayName(member)} quittera la liste.`
+                                : out
+                                  ? `${displayName(member)} retrouvera le tirage.`
+                                  : `${displayName(member)} reste dans la liste, sans tirer ni être tiré.`}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                              <Button variant="ghost" onClick={() => setConfirm(null)}>
+                                Annuler
+                              </Button>
+                              <Button
+                                pending={action.pending}
+                                onClick={() =>
+                                  action.run(async () => {
+                                    if (confirm.mode === "list") await removeMember(listId, member.id);
+                                    else await setMemberInDraw(listId, member.id, out);
+                                    setConfirm(null);
+                                  })
+                                }
+                              >
+                                Confirmer
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              className="btn-text text-sm"
+                              onClick={() => setConfirm({ id: member.id, mode: "draw" })}
+                            >
+                              {out ? "Remettre au tirage" : "Hors tirage"}
+                            </button>
+                            {member.id !== list.ownerId ? (
+                              <button
+                                type="button"
+                                className="btn-text text-sm"
+                                onClick={() => setConfirm({ id: member.id, mode: "list" })}
+                              >
+                                Retirer
+                              </button>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
                   </li>
                 );
               })}
@@ -315,10 +404,84 @@ function ListBody() {
               <Button variant="ghost" pending={action.pending} onClick={() => action.run(() => saveBudget(listId, budgetDraft))}>
                 Enregistrer le budget
               </Button>
-              {drawStarted ? <p className="text-sm text-cream/70">Le tirage a commencé : on ne peut plus ajouter de participants.</p> : null}
+              <TextArea
+                label="Message pour tout le monde"
+                name="announcement"
+                maxLength={MAX_ANNOUNCEMENT - 1}
+                rows={4}
+                placeholder="Tirage le 20 décembre. On attend encore Léa."
+                value={noteDraft}
+                onChange={(event) => setNoteDraft(event.target.value)}
+              />
+              <p className="text-sm text-cream/70">Visible par tous les membres. Annonce la date du tirage, ou les personnes encore attendues.</p>
+              <Button variant="ghost" pending={action.pending} onClick={() => action.run(() => saveAnnouncement(listId, noteDraft))}>
+                Publier le message
+              </Button>
+              {closeArmed ? (
+                <div className="grid gap-2">
+                  <p className="text-sm text-cream/80">
+                    {list.closed
+                      ? "La liste redevient ouverte : on pourra à nouveau la rejoindre et lancer le tirage."
+                      : "Plus personne ne pourra la rejoindre, et le tirage s’arrête. Tu pourras la rouvrir."}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant="ghost" onClick={() => setCloseArmed(false)}>
+                      Annuler
+                    </Button>
+                    <Button
+                      pending={action.pending}
+                      onClick={() =>
+                        action.run(async () => {
+                          await setListClosed(listId, !list.closed);
+                          setCloseArmed(false);
+                        })
+                      }
+                    >
+                      Confirmer
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button variant="ghost" onClick={() => setCloseArmed(true)}>
+                  {list.closed ? "Rouvrir la liste" : "Fermer la liste"}
+                </Button>
+              )}
+              {drawStarted ? <p className="text-sm text-cream/70">Le tirage a commencé : on ne peut plus retirer quelqu’un, ni le sortir du tirage.</p> : null}
             </Card>
           ) : null}
         </>
+      ) : null}
+
+      {!data.isOwner && data.me.status !== "left" ? (
+        drawStarted || list.drawOpen ? (
+          <p className="text-sm text-cream/70">Le tirage a commencé : tu ne peux plus quitter la liste.</p>
+        ) : leaveArmed ? (
+          <Card className="grid gap-2">
+            <p className="text-sm text-cream/80">
+              Tu sortiras de « {list.name} ». Tu pourras redemander à entrer avec le code, tant que la liste est ouverte.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="ghost" onClick={() => setLeaveArmed(false)}>
+                Annuler
+              </Button>
+              <Button
+                pending={action.pending}
+                onClick={() =>
+                  action.run(async () => {
+                    await leaveList(listId, user.uid);
+                    router.push("/listes");
+                  })
+                }
+              >
+                Confirmer
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <button type="button" className="btn-text text-left" onClick={() => setLeaveArmed(true)}>
+            Quitter la liste
+          </button>
+        )
       ) : null}
 
       {action.error || data.error ? <Notice tone="error">{action.error || data.error}</Notice> : null}

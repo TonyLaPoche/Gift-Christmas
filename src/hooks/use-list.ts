@@ -164,7 +164,9 @@ export function useList(listId: string) {
 
 export function useWishes(listId: string, memberUid: string | null, enabled: boolean) {
   const [wishes, setWishes] = useState<Wish[]>([]);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const scope = `${listId}:${memberUid ?? ""}`;
 
   useEffect(() => {
     if (!memberUid || !enabled) return;
@@ -175,11 +177,12 @@ export function useWishes(listId: string, memberUid: string | null, enabled: boo
         const next = snap.docs.map((item) => asWish(item.id, item.data()));
         next.sort((a, b) => a.createdAt - b.createdAt);
         setWishes(next);
+        setLoadedFor(scope);
         setError(null);
       },
       (caught) => setError(appError(caught, "Ces souhaits ne sont pas visibles.")),
     );
-  }, [listId, memberUid, enabled]);
+  }, [listId, memberUid, enabled, scope]);
 
-  return { wishes, error };
+  return { wishes, error, loaded: enabled && loadedFor === scope };
 }

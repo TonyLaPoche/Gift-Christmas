@@ -34,7 +34,7 @@ function RequestsBody() {
     );
   }
 
-  const locked = data.list.drawnGiverIds.length > 0;
+  const locked = data.list.drawnGiverIds.length > 0 || data.list.closed;
   const mustPause = data.list.drawOpen && !locked;
   const canAccept = !locked && !data.list.drawOpen;
 
@@ -42,7 +42,8 @@ function RequestsBody() {
     <div className="grid gap-4 py-4 pb-28">
       <BackLink href={listHref(listId)}>Retour à la liste</BackLink>
       <h1 className="font-display text-4xl">Demandes</h1>
-      {locked ? <Notice>Le tirage a commencé. On ne peut plus ajouter de monde.</Notice> : null}
+      {data.list.closed ? <Notice>La liste est fermée. Rouvre-la pour accepter ou refuser une demande.</Notice> : null}
+      {locked && !data.list.closed ? <Notice>Le tirage a commencé. On ne peut plus ajouter de monde.</Notice> : null}
       {mustPause ? <Notice>Ferme le tirage pour accepter une nouvelle personne.</Notice> : null}
       {data.requests.length === 0 ? (
         <Card>
@@ -68,6 +69,7 @@ function RequestsBody() {
                   <Button
                     variant="ghost"
                     pending={action.pending}
+                    disabled={data.list?.closed === true}
                     onClick={() => action.run(() => rejectRequest(listId, request.id))}
                   >
                     Refuser

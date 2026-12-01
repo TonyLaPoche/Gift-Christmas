@@ -17,6 +17,8 @@ const STATUS: Record<Membership["status"], string> = {
   accepted: "Dans la liste",
   pending: "En attente",
   rejected: "Demande refusée",
+  removed: "Retiré de la liste",
+  left: "Tu as quitté la liste",
 };
 
 export function ListsHome() {
@@ -85,12 +87,19 @@ function ListsBody() {
         <ul className="grid gap-3">
           {lists.map((list) => (
             <li key={list.id}>
-              <Link href={listHref(list.id)} className="glass block rounded-3xl p-4">
-                <span className="font-display text-2xl">{list.name}</span>
-                <span className="mt-1 block text-sm text-cream/70">
-                  {list.role === "owner" ? "Organisateur" : "Invité"} · {STATUS[list.status]}
-                </span>
-              </Link>
+              {list.status === "removed" || list.status === "left" ? (
+                <div className="glass block rounded-3xl p-4">
+                  <span className="font-display text-2xl">{list.name}</span>
+                  <span className="mt-1 block text-sm text-cream/70">{STATUS[list.status]}</span>
+                </div>
+              ) : (
+                <Link href={listHref(list.id)} className="glass block rounded-3xl p-4">
+                  <span className="font-display text-2xl">{list.name}</span>
+                  <span className="mt-1 block text-sm text-cream/70">
+                    {list.role === "owner" ? "Organisateur" : "Invité"} · {STATUS[list.status]}
+                  </span>
+                </Link>
+              )}
             </li>
           ))}
         </ul>

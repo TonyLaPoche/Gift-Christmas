@@ -44,6 +44,9 @@ service cloud.firestore {
         'acceptedIds',
         'pendingIds',
         'drawnGiverIds',
+        'outOfDrawIds',
+        'closed',
+        'announcement',
         'createdAt'
       ]);
     }
@@ -102,15 +105,28 @@ service cloud.firestore {
             )
             || (
               request.auth.uid == uid
-              && resource.data.status == 'rejected'
+              && resource.data.status in ['rejected', 'left']
               && request.resource.data.status == 'pending'
               && request.resource.data.name == resource.data.name
               && request.auth.uid in listAfter(listId).pendingIds
+              && listAfter(listId).get('closed', false) == false
+            )
+            || (
+              request.auth.uid == uid
+              && resource.data.role == 'member'
+              && resource.data.status in ['accepted', 'pending', 'rejected']
+              && request.resource.data.status == 'left'
+              && request.resource.data.name == resource.data.name
+              && !(request.auth.uid in listAfter(listId).acceptedIds)
+              && !(request.auth.uid in listAfter(listId).pendingIds)
+              && listAfter(listId).drawOpen == false
+              && listAfter(listId).drawnGiverIds.size() == 0
             )
             || (
               listData(listId).ownerId == request.auth.uid
               && request.resource.data.name == resource.data.name
-              && request.resource.data.status in ['accepted', 'rejected', 'pending']
+              && request.resource.data.status in ['accepted', 'rejected', 'pending', 'removed']
+              && (uid != request.auth.uid || request.resource.data.status != 'removed')
             )
           );
 
@@ -160,21 +176,41 @@ service cloud.firestore {
             request.resource.data.acceptedIds == resource.data.acceptedIds
             || (resource.data.drawnGiverIds.size() == 0 && resource.data.drawOpen == false)
           )
+          && request.resource.data.acceptedIds.hasAll(request.resource.data.get('outOfDrawIds', []))
+          && (
+            request.resource.data.get('outOfDrawIds', []) == resource.data.get('outOfDrawIds', [])
+            || (resource.data.drawnGiverIds.size() == 0 && resource.data.drawOpen == false)
+          )
           && (
             request.resource.data.currentTurnUid == null
             || (
               request.resource.data.currentTurnUid in request.resource.data.acceptedIds
               && !(request.resource.data.currentTurnUid in resource.data.drawnGiverIds)
+              && !(request.resource.data.currentTurnUid in request.resource.data.get('outOfDrawIds', []))
             )
           )
           && (
             request.resource.data.drawOpen == true
             || request.resource.data.currentTurnUid == null
+          )
+          && request.resource.data.get('announcement', '') is string
+          && request.resource.data.get('announcement', '').size() < 400
+          && request.resource.data.get('closed', false) is bool
+          && (
+            request.resource.data.get('closed', false) == false
+            || (
+              request.resource.data.drawOpen == false
+              && request.resource.data.currentTurnUid == null
+              && request.resource.data.acceptedIds == resource.data.acceptedIds
+              && request.resource.data.pendingIds == resource.data.pendingIds
+              && request.resource.data.get('outOfDrawIds', []) == resource.data.get('outOfDrawIds', [])
+            )
           );
       }
 
       function drawerFinish() {
         return resource.data.drawOpen == true
+          && resource.data.get('closed', false) == false
           && resource.data.currentTurnUid == request.auth.uid
           && !(request.auth.uid in resource.data.drawnGiverIds)
           && listShape(request.resource.data)
@@ -187,12 +223,16 @@ service cloud.firestore {
           && request.resource.data.drawOpen == resource.data.drawOpen
           && request.resource.data.acceptedIds == resource.data.acceptedIds
           && request.resource.data.pendingIds == resource.data.pendingIds
+          && request.resource.data.get('outOfDrawIds', []) == resource.data.get('outOfDrawIds', [])
+          && request.resource.data.get('closed', false) == resource.data.get('closed', false)
+          && request.resource.data.get('announcement', '') == resource.data.get('announcement', '')
           && request.resource.data.createdAt == resource.data.createdAt;
       }
 
       function joinRequest() {
         return !(request.auth.uid in resource.data.acceptedIds)
           && !(request.auth.uid in resource.data.pendingIds)
+          && resource.data.get('closed', false) == false
           && listShape(request.resource.data)
           && request.resource.data.pendingIds.hasAll(resource.data.pendingIds)
           && request.auth.uid in request.resource.data.pendingIds
@@ -205,7 +245,34 @@ service cloud.firestore {
           && request.resource.data.budget == resource.data.budget
           && request.resource.data.drawOpen == resource.data.drawOpen
           && request.resource.data.currentTurnUid == resource.data.currentTurnUid
+          && request.resource.data.get('outOfDrawIds', []) == resource.data.get('outOfDrawIds', [])
+          && request.resource.data.get('closed', false) == false
+          && request.resource.data.get('announcement', '') == resource.data.get('announcement', '')
           && request.resource.data.createdAt == resource.data.createdAt;
+      }
+
+      function droppedOnlySelf(before, after) {
+        return before is list
+          && after is list
+          && before.hasAll(after)
+          && !(request.auth.uid in after)
+          && (
+            (request.auth.uid in before && after.size() == before.size() - 1)
+            || (!(request.auth.uid in before) && after.size() == before.size())
+          );
+      }
+
+      function selfLeave() {
+        return request.auth.uid != resource.data.ownerId
+          && resource.data.drawOpen == false
+          && resource.data.drawnGiverIds.size() == 0
+          && listShape(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acceptedIds', 'pendingIds', 'outOfDrawIds'])
+          && droppedOnlySelf(resource.data.acceptedIds, request.resource.data.acceptedIds)
+          && droppedOnlySelf(resource.data.pendingIds, request.resource.data.pendingIds)
+          && droppedOnlySelf(resource.data.get('outOfDrawIds', []), request.resource.data.get('outOfDrawIds', []))
+          && request.resource.data.acceptedIds.hasAll(request.resource.data.get('outOfDrawIds', []))
+          && getAfter(/databases/$(database)/documents/lists/$(listId)/members/$(request.auth.uid)).data.status == 'left';
       }
 
       allow get: if signedIn() && (
@@ -230,7 +297,7 @@ service cloud.firestore {
         && request.resource.data.drawnGiverIds == []
         && request.resource.data.createdAt is timestamp;
 
-      allow update: if signedIn() && (ownerEdit() || drawerFinish() || joinRequest());
+      allow update: if signedIn() && (ownerEdit() || drawerFinish() || joinRequest() || selfLeave());
       allow delete: if false;
 
       match /members/{uid} {
@@ -293,13 +360,28 @@ service cloud.firestore {
           )
           || (
             request.auth.uid == uid
-            && resource.data.status == 'rejected'
+            && resource.data.status in ['rejected', 'left']
             && request.resource.data.status == 'pending'
             && request.resource.data.firstName == resource.data.firstName
             && request.resource.data.lastName == resource.data.lastName
             && request.resource.data.photoURL == resource.data.photoURL
             && request.resource.data.createdAt == resource.data.createdAt
             && request.auth.uid in listAfter(listId).pendingIds
+            && listAfter(listId).get('closed', false) == false
+          )
+          || (
+            request.auth.uid == uid
+            && uid != listData(listId).ownerId
+            && resource.data.status in ['accepted', 'pending', 'rejected']
+            && request.resource.data.status == 'left'
+            && request.resource.data.firstName == resource.data.firstName
+            && request.resource.data.lastName == resource.data.lastName
+            && request.resource.data.photoURL == resource.data.photoURL
+            && request.resource.data.createdAt == resource.data.createdAt
+            && !(request.auth.uid in listAfter(listId).acceptedIds)
+            && !(request.auth.uid in listAfter(listId).pendingIds)
+            && listAfter(listId).drawOpen == false
+            && listAfter(listId).drawnGiverIds.size() == 0
           )
           || (
             isOwner(listId)
@@ -307,7 +389,8 @@ service cloud.firestore {
             && request.resource.data.lastName == resource.data.lastName
             && request.resource.data.photoURL == resource.data.photoURL
             && request.resource.data.createdAt == resource.data.createdAt
-            && request.resource.data.status in ['accepted', 'rejected']
+            && request.resource.data.status in ['accepted', 'rejected', 'removed']
+            && (uid != listData(listId).ownerId || request.resource.data.status != 'removed')
           )
         );
 
@@ -350,6 +433,7 @@ service cloud.firestore {
           && request.resource.data.receiverUid is string
           && request.resource.data.receiverUid == getAfter(/databases/$(database)/documents/lists/$(listId)/secrets/pool).data.pick
           && listData(listId).drawOpen == true
+          && listData(listId).get('closed', false) == false
           && listData(listId).currentTurnUid == request.auth.uid
           && !(request.auth.uid in listData(listId).drawnGiverIds)
           && listAfter(listId).currentTurnUid == null
@@ -402,7 +486,7 @@ service cloud.firestore {
           && request.resource.data.createdAt is timestamp
           && request.auth.uid in listAfter(listId).pendingIds;
 
-        allow delete: if isOwner(listId);
+        allow delete: if isOwner(listId) || (signedIn() && request.auth.uid == uid);
       }
 
       match /secrets/{docId} {
@@ -421,12 +505,15 @@ service cloud.firestore {
         allow update: if signedIn()
           && docId == 'pool'
           && listData(listId).drawOpen == true
+          && listData(listId).get('closed', false) == false
           && listData(listId).currentTurnUid == request.auth.uid
           && !(request.auth.uid in listData(listId).drawnGiverIds)
           && request.resource.data.keys().hasOnly(['taken', 'pick'])
           && request.resource.data.pick is string
           && request.resource.data.pick != request.auth.uid
           && request.resource.data.pick in listData(listId).acceptedIds
+          && !(request.auth.uid in listData(listId).get('outOfDrawIds', []))
+          && !(request.resource.data.pick in listData(listId).get('outOfDrawIds', []))
           && !(request.resource.data.pick in resource.data.taken)
           && request.resource.data.taken.hasAll(resource.data.taken)
           && request.resource.data.taken.size() == resource.data.taken.size() + 1

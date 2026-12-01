@@ -10,7 +10,7 @@ function texts(value: unknown) {
 }
 
 function statusOf(value: unknown): MemberStatus {
-  if (value === "accepted" || value === "rejected" || value === "pending") return value;
+  if (value === "accepted" || value === "rejected" || value === "pending" || value === "removed" || value === "left") return value;
   return "pending";
 }
 
@@ -32,7 +32,15 @@ export function asList(data: DocumentData | undefined): ListData {
     acceptedIds: texts(data?.acceptedIds),
     pendingIds: texts(data?.pendingIds),
     drawnGiverIds: texts(data?.drawnGiverIds),
+    outOfDrawIds: texts(data?.outOfDrawIds),
+    closed: data?.closed === true,
+    announcement: text(data?.announcement),
   };
+}
+
+export function participantsOf(list: { acceptedIds: string[]; outOfDrawIds: string[] }) {
+  const excluded = new Set(list.outOfDrawIds);
+  return list.acceptedIds.filter((id) => !excluded.has(id));
 }
 
 export function asMember(id: string, data: DocumentData | undefined): Member {

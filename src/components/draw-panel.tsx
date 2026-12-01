@@ -52,7 +52,8 @@ function DrawBody() {
   const list = data.list;
   const visibleId = shaking ? null : (shownId ?? data.result?.receiverUid ?? null);
   const receiver = visibleId ? data.members.find((member) => member.id === visibleId) ?? null : null;
-  const mine = list.currentTurnUid === user.uid;
+  const excluded = list.outOfDrawIds.includes(user.uid);
+  const mine = !excluded && list.currentTurnUid === user.uid;
   const already = Boolean(data.result) || list.drawnGiverIds.includes(user.uid);
   const current = data.members.find((member) => member.id === list.currentTurnUid);
   const needsName = data.me.firstName.trim().length < 2;
@@ -95,6 +96,10 @@ function DrawBody() {
         )}
       </Card>
 
+      {excluded ? (
+        <Notice>Tu restes dans la liste, mais tu ne tires personne et personne ne te tire. L’organisateur peut te remettre dans le tirage.</Notice>
+      ) : null}
+
       {!already && mine && needsName ? (
         <Notice>
           Ajoute ton prénom dans{" "}
@@ -105,7 +110,7 @@ function DrawBody() {
         </Notice>
       ) : null}
 
-      {!already && mine && !needsName ? (
+      {!list.closed && !already && mine && !needsName ? (
           <Button
           pending={action.pending || shaking}
           onClick={() => {
@@ -128,9 +133,10 @@ function DrawBody() {
         </Button>
       ) : null}
 
-      {!mine && !already && list.drawOpen && current ? <p>C’est au tour de {displayName(current)}.</p> : null}
-      {!list.drawOpen && !already ? <p>Le tirage n’est pas ouvert. L’organisateur choisit le moment.</p> : null}
-      {list.drawOpen && !mine && !already && !current ? <p>L’organisateur n’a pas encore passé la main.</p> : null}
+      {list.closed ? <Notice>Cette liste est fermée.</Notice> : null}
+      {!list.closed && !mine && !already && list.drawOpen && current ? <p>C’est au tour de {displayName(current)}.</p> : null}
+      {!list.closed && !list.drawOpen && !already ? <p>Le tirage n’est pas ouvert. L’organisateur choisit le moment.</p> : null}
+      {!list.closed && list.drawOpen && !mine && !already && !current ? <p>L’organisateur n’a pas encore passé la main.</p> : null}
 
       {action.error ? <Notice tone="error">{action.error}</Notice> : null}
 
