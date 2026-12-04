@@ -112,10 +112,6 @@ export async function joinList(uid: string, rawCode: string) {
   const name = String(codeSnap.data().name ?? "Liste");
   if (!listId) throw new Error("Ce code ne correspond à aucune liste.");
 
-  const listSnap = await getDoc(doc(db, "lists", listId));
-  if (!listSnap.exists()) throw new Error("Ce code ne correspond à aucune liste.");
-  if (listSnap.data().closed === true) throw new Error("Cette liste est fermée.");
-
   const memberRef = doc(db, "lists", listId, "members", uid);
   const memberSnap = await getDoc(memberRef);
   if (memberSnap.exists()) {
@@ -152,7 +148,13 @@ export async function joinList(uid: string, rawCode: string) {
     email,
     createdAt: serverTimestamp(),
   });
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
+    if (code === "permission-denied") throw new Error("Cette liste est fermée.");
+    throw error;
+  }
   return listId;
 }
 
